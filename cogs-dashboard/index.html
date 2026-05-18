@@ -593,6 +593,8 @@
     font-size: 11px;
   }
   .owner-avatar.cody { background: #2A4D7E; }
+  .owner-avatar.joe { background: #6B4FB5; }
+  .owner-avatar.steve { background: #2D8B6F; }
 
   /* === PROGRESS === */
   .progress-block {
@@ -1344,28 +1346,23 @@
 <div class="kpi-strip" id="kpiStrip"></div>
 
 <div class="section-head">
-  <h2 class="section-title">Amy &amp; Cody · Action Items</h2>
+  <h2 class="section-title">Leadership Team · Action Items</h2>
   <div class="filter-row">
     <button class="chip active" data-filter="all">All</button>
     <button class="chip" data-filter="amy">Amy</button>
     <button class="chip" data-filter="cody">Cody</button>
+    <button class="chip" data-filter="joe">Joe</button>
   </div>
 </div>
 
 <div class="grid" id="initiativesGrid"></div>
 
 <div class="section-head" style="margin-top: 16px;">
-  <h2 class="section-title">Pending · Joe &amp; Steve</h2>
+  <h2 class="section-title">Pending · Steve</h2>
 </div>
 
 <div class="placeholder-section">
   <div class="placeholder-grid">
-    <div class="placeholder">
-      <div class="placeholder-icon">JC</div>
-      <div class="placeholder-name">Joe Clemons</div>
-      <div class="placeholder-role">President</div>
-      <div class="placeholder-msg">Action items pending. Once Joe shares his portion of the COGS reduction plan, his initiatives will appear here.</div>
-    </div>
     <div class="placeholder">
       <div class="placeholder-icon">SS</div>
       <div class="placeholder-name">Steve Stepler</div>
@@ -1642,6 +1639,48 @@ const DEFAULT_INITIATIVES = [
     ],
     milestone: 'Niles Mfg pricing finalized & transition plan approved — 30 days',
     updates: []
+  },
+  {
+    id: 'init-05',
+    number: '05',
+    owner: 'Joe',
+    ownerFull: 'Joe Clemons',
+    ownerRole: 'President',
+    title: 'Weld Staffing',
+    subtitle: 'Hire to 21 Welders · Reduce OT · Add Capacity',
+    metric: 'Labor % of revenue and OT hours per welder — Ross',
+    baselineLabel: '180 hrs / wk',
+    baselineValue: 180,
+    goalLabel: '< 100 hrs / wk',
+    goalValue: 100,
+    metricUnit: ' hrs',
+    direction: 'down',
+    status: 'not-started',
+    startDate: null,
+    checkpoints: { '30': null, '60': null, '90': null },
+    actions: [],
+    updates: []
+  },
+  {
+    id: 'init-06',
+    number: '06',
+    owner: 'Joe',
+    ownerFull: 'Joe Clemons',
+    ownerRole: 'President',
+    title: 'Wapakoneta Revenue Target',
+    subtitle: 'Hit 21% Labor-to-Revenue Ratio at Wapak Facility',
+    metric: 'Revenue and labor % at Wapak — Ross / Jacoby',
+    baselineLabel: '25%',
+    baselineValue: 25,
+    goalLabel: '21%',
+    goalValue: 21,
+    metricUnit: '%',
+    direction: 'down',
+    status: 'not-started',
+    startDate: null,
+    checkpoints: { '30': null, '60': null, '90': null },
+    actions: [],
+    updates: []
   }
 ];
 
@@ -1687,7 +1726,18 @@ function normalizeState(s) {
   s.initiatives.forEach(init => {
     if (!init.checkpoints) init.checkpoints = { '30': null, '60': null, '90': null };
     if (init.startDate === undefined) init.startDate = null;
+    if (!Array.isArray(init.actions)) init.actions = [];
+    if (!Array.isArray(init.updates)) init.updates = [];
   });
+  // Additively merge any initiatives defined in DEFAULT_INITIATIVES that aren't in the saved state.
+  // Lets us add new initiatives (e.g., when a new owner joins) without disturbing logged data.
+  const existingInitIds = new Set(s.initiatives.map(i => i.id));
+  for (const defInit of DEFAULT_INITIATIVES) {
+    if (!existingInitIds.has(defInit.id)) {
+      const defIdx = DEFAULT_INITIATIVES.findIndex(i => i.id === defInit.id);
+      s.initiatives.splice(defIdx, 0, JSON.parse(JSON.stringify(defInit)));
+    }
+  }
   if (!Array.isArray(s.kpis)) {
     s.kpis = JSON.parse(JSON.stringify(DEFAULT_KPIS));
   } else {
@@ -1899,6 +1949,7 @@ function render() {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'amy') return i.owner === 'Amy';
     if (activeFilter === 'cody') return i.owner === 'Cody';
+    if (activeFilter === 'joe') return i.owner === 'Joe';
     return true;
   });
   for (const init of filtered) grid.appendChild(renderCard(init));
@@ -2028,8 +2079,8 @@ function renderCard(init) {
   const fillPct = calcCheckpointFillPct(init);
   const goalMet = isGoalMet(init);
   const statusMeta = STATUS_META[init.status] || STATUS_META['not-started'];
-  const ownerInitials = init.owner === 'Amy' ? 'AP' : 'CL';
-  const ownerClass = init.owner === 'Cody' ? 'cody' : '';
+  const ownerInitials = init.owner === 'Amy' ? 'AP' : init.owner === 'Cody' ? 'CL' : init.owner === 'Joe' ? 'JC' : init.owner === 'Steve' ? 'SS' : '';
+  const ownerClass = init.owner === 'Cody' ? 'cody' : init.owner === 'Joe' ? 'joe' : init.owner === 'Steve' ? 'steve' : '';
 
   const updatesHTML = init.updates.length
     ? init.updates.slice().reverse().map(u => `
