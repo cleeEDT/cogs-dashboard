@@ -732,6 +732,43 @@
     font-style: italic;
     line-height: 1.4;
   }
+  /* Milestone-type phase labels — text-based, wrapped, smaller than metric values */
+  .checkpoint .cp-phase-pending {
+    font-family: 'Inter', sans-serif;
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--text-mute);
+    line-height: 1.3;
+    padding: 0 4px;
+    text-align: center;
+    word-wrap: break-word;
+    hyphens: auto;
+  }
+  /* Logged phase labels — full opacity, slightly bolder */
+  .checkpoint.milestone-cp.logged .cp-value {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--text);
+    line-height: 1.3;
+    padding: 0 4px;
+    text-align: center;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .checkpoint.milestone-cp.baseline .cp-value {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.3;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  /* When Day 90 phase is met (milestone complete), make text green */
+  .checkpoint.milestone-cp.is-goal.met .cp-value {
+    color: var(--green);
+  }
   .checkpoint:hover .dot:not(.locked) {
     transform: scale(1.15);
   }
@@ -1392,21 +1429,21 @@
       <label class="form-label">Update Notes</label>
       <textarea class="form-textarea" id="updateText" placeholder="What was accomplished this week? Blockers? Next steps?"></textarea>
     </div>
-    <div class="form-row">
-      <div class="form-group">
+    <div class="form-row" id="updateModalRow">
+      <div class="form-group" id="updateMetricField">
         <label class="form-label">Current Metric Value (optional)</label>
         <input type="text" class="form-input" id="updateMetric" placeholder="e.g. 32.1% or 28500">
         <div class="form-hint">Numeric value (no % sign needed)</div>
       </div>
-      <div class="form-group">
-        <label class="form-label">Log to Checkpoint</label>
+      <div class="form-group" id="updateCheckpointField">
+        <label class="form-label" id="updateCheckpointLabel">Log to Checkpoint</label>
         <select class="form-select" id="updateCheckpoint">
           <option value="">— Just a note —</option>
           <option value="30">Day 30 Checkpoint</option>
           <option value="60">Day 60 Checkpoint</option>
           <option value="90">Day 90 Checkpoint (Goal)</option>
         </select>
-        <div class="form-hint">Required to update timeline</div>
+        <div class="form-hint" id="updateCheckpointHint">Required to update timeline</div>
       </div>
     </div>
     <div class="form-group">
@@ -1681,6 +1718,31 @@ const DEFAULT_INITIATIVES = [
     checkpoints: { '30': null, '60': null, '90': null },
     actions: [],
     updates: []
+  },
+  {
+    id: 'init-07',
+    number: '07',
+    owner: 'Joe',
+    ownerFull: 'Joe Clemons',
+    ownerRole: 'President',
+    title: 'Everyday Excellence System',
+    subtitle: 'CI · 5S & Visual Management · Employee Development · Quality Tracking',
+    metric: 'Complete implementation of CI System, 5S & Visual Management, Employee Development & Training, Quality Tracking',
+    // Milestone-type initiative: phases instead of numeric metric
+    type: 'milestone',
+    baselineLabel: 'No System',
+    goalLabel: 'Complete Implementation',
+    phaseLabels: {
+      '0':  'No System',
+      '30': 'CI System / Quality Tracking',
+      '60': '5S & Visual Management',
+      '90': 'ED&T'
+    },
+    status: 'not-started',
+    startDate: null,
+    checkpoints: { '30': null, '60': null, '90': null },
+    actions: [],
+    updates: []
   }
 ];
 
@@ -1891,10 +1953,11 @@ function checkpointDate(startDateISO, days) {
 // Returns array of {day, value, date, expectedDate, logged}
 // day=0 is baseline (always logged); day=30/60/90 are checkpoints
 function getCheckpointSeries(init) {
+  const isMilestone = init.type === 'milestone';
   const series = [{
     day: 0,
     label: 'Day 0',
-    value: init.baselineValue,
+    value: isMilestone ? null : init.baselineValue,
     displayValue: init.baselineLabel,
     date: init.startDate,
     expectedDate: init.startDate,
@@ -1903,16 +1966,25 @@ function getCheckpointSeries(init) {
   }];
   for (const days of CHECKPOINT_DAYS) {
     const cp = (init.checkpoints || {})[String(days)];
+    let displayValue;
+    if (isMilestone) {
+      // For milestones, show the phase label (planned deliverable). When logged,
+      // we keep showing the phase label rather than a metric value.
+      displayValue = (init.phaseLabels || {})[String(days)] || '';
+    } else {
+      displayValue = cp ? (cp.value + (init.metricUnit || '')) : null;
+    }
     series.push({
       day: days,
       label: 'Day ' + days,
       value: cp ? cp.value : null,
-      displayValue: cp ? (cp.value + (init.metricUnit || '')) : null,
+      displayValue,
       date: cp ? cp.date : null,
       expectedDate: checkpointDate(init.startDate, days),
       logged: !!cp,
       isBaseline: false,
-      isGoalCheckpoint: days === 90  // day 90 is the goal target
+      isGoalCheckpoint: days === 90,
+      isMilestone
     });
   }
   return series;
@@ -1932,10 +2004,12 @@ function calcCheckpointFillPct(init) {
   return (lastLogged / (series.length - 1)) * 100;
 }
 
-// Is the goal met? (current direction-aware comparison against goalValue)
+// Is the goal met? For metric initiatives: direction-aware compare against goalValue.
+// For milestone initiatives: goal is met when Day 90 is marked complete.
 function isGoalMet(init) {
   const cp90 = (init.checkpoints || {})['90'];
   if (!cp90) return false;
+  if (init.type === 'milestone') return true;
   if (init.direction === 'down') return cp90.value <= init.goalValue;
   return cp90.value >= init.goalValue;
 }
@@ -2083,17 +2157,26 @@ function renderCard(init) {
   const ownerClass = init.owner === 'Cody' ? 'cody' : init.owner === 'Joe' ? 'joe' : init.owner === 'Steve' ? 'steve' : '';
 
   const updatesHTML = init.updates.length
-    ? init.updates.slice().reverse().map(u => `
-        <div class="update-item ${u.metricValue ? 'has-metric' : ''}">
+    ? init.updates.slice().reverse().map(u => {
+        const isMilestoneUpdate = init.type === 'milestone' && u.checkpointDay;
+        const phaseChip = isMilestoneUpdate
+          ? `<span class="update-metric-chip">PHASE → ${escapeHtml((init.phaseLabels || {})[u.checkpointDay] || ('Day ' + u.checkpointDay))}</span>`
+          : '';
+        const metricChip = u.metricValue
+          ? `<span class="update-metric-chip">METRIC → ${escapeHtml(u.metricValue)}${init.metricUnit || ''}</span>`
+          : '';
+        return `
+        <div class="update-item ${u.metricValue || isMilestoneUpdate ? 'has-metric' : ''}">
           <button class="update-delete" onclick="deleteUpdate('${init.id}','${u.id}')" title="Delete update">×</button>
           <div class="update-meta">
             <span class="update-date">${formatDate(u.date)}${u.checkpointDay ? ' · DAY ' + u.checkpointDay : ''}</span>
             <span class="update-author">${init.owner.toUpperCase()}</span>
           </div>
           <div class="update-text">${escapeHtml(u.text)}</div>
-          ${u.metricValue ? `<span class="update-metric-chip">METRIC → ${escapeHtml(u.metricValue)}${init.metricUnit || ''}</span>` : ''}
+          ${phaseChip}${metricChip}
           ${u.createdAt ? `<div class="update-created">Added ${formatRelativeTime(u.createdAt)}</div>` : ''}
-        </div>`).join('')
+        </div>`;
+      }).join('')
     : '<div class="empty-state">No updates yet. Click <strong>+ Add Update</strong> to log this week\'s progress.</div>';
 
   const actionsHTML = init.actions.map((a, idx) => `
@@ -2114,9 +2197,23 @@ function renderCard(init) {
     </button>`;
 
   // Build checkpoint timeline
+  const isMilestoneInit = init.type === 'milestone';
   const checkpointsHTML = series.map(cp => {
     let valueHTML = '';
-    if (cp.logged) {
+    if (isMilestoneInit) {
+      // Milestone initiatives always show their phase label; cp.logged determines styling
+      const phaseLabel = cp.displayValue || '—';
+      if (cp.isBaseline) {
+        valueHTML = `<div class="cp-value">${escapeHtml(phaseLabel)}</div>
+                     <div class="cp-date">${cp.date ? formatDateShort(cp.date) : ''}</div>`;
+      } else if (cp.logged) {
+        valueHTML = `<div class="cp-value">${escapeHtml(phaseLabel)}</div>
+                     <div class="cp-date">${cp.date ? formatDateShort(cp.date) : ''} · DONE</div>`;
+      } else {
+        valueHTML = `<div class="cp-phase-pending">${escapeHtml(phaseLabel)}</div>
+                     <div class="cp-date">${cp.expectedDate ? formatDateShort(cp.expectedDate) : 'PLANNED'}</div>`;
+      }
+    } else if (cp.logged) {
       valueHTML = `<div class="cp-value">${escapeHtml(cp.displayValue)}</div>
                    <div class="cp-date">${cp.date ? formatDateShort(cp.date) : ''}</div>`;
     } else if (cp.isGoalCheckpoint) {
@@ -2132,10 +2229,14 @@ function renderCard(init) {
       cp.isBaseline ? 'baseline' : '',
       cp.logged ? 'logged' : '',
       cp.isGoalCheckpoint ? 'is-goal' : '',
-      cp.isGoalCheckpoint && goalMet ? 'met' : ''
+      cp.isGoalCheckpoint && goalMet ? 'met' : '',
+      isMilestoneInit ? 'milestone-cp' : ''
     ].filter(Boolean).join(' ');
+    const titleText = isMilestoneInit
+      ? (cp.isBaseline ? 'Starting point' : (cp.logged ? 'Click to view phase notes' : 'Click to mark Day ' + cp.day + ' phase complete'))
+      : (cp.logged ? 'Click to view/update' : 'Click to log Day ' + cp.day + ' metric');
     return `
-      <div class="${classes}" onclick="openUpdateModal('${init.id}', ${cp.isBaseline ? 0 : cp.day})" title="${cp.logged ? 'Click to view/update' : 'Click to log Day ' + cp.day + ' metric'}">
+      <div class="${classes}" onclick="openUpdateModal('${init.id}', ${cp.isBaseline ? 0 : cp.day})" title="${titleText}">
         <div class="dot ${cp.isBaseline ? 'locked' : ''}"></div>
         <div class="cp-label">${cp.label}</div>
         ${valueHTML}
@@ -2174,8 +2275,10 @@ function renderCard(init) {
 
     <div class="progress-block">
       <div class="progress-head">
-        <div class="progress-title">Progress to Goal</div>
-        <div class="progress-goal-tag">TARGET <span class="goal-num">${init.goalValue}${init.metricUnit || ''}</span></div>
+        <div class="progress-title">${isMilestoneInit ? 'Implementation Progress' : 'Progress to Goal'}</div>
+        <div class="progress-goal-tag">${isMilestoneInit
+          ? 'MILESTONE <span class="goal-num">' + escapeHtml(init.goalLabel) + '</span>'
+          : 'TARGET <span class="goal-num">' + init.goalValue + (init.metricUnit || '') + '</span>'}</div>
       </div>
       <div class="checkpoints">
         <div class="checkpoints-fill" style="width: ${fillPct * 0.75}%;"></div>
@@ -2348,6 +2451,42 @@ function openUpdateModal(initId, preselectCheckpoint) {
   document.getElementById('updateText').value = '';
   document.getElementById('updateMetric').value = '';
   document.getElementById('updateStatus').value = init.status;
+
+  const isMilestone = init.type === 'milestone';
+  const metricField = document.getElementById('updateMetricField');
+  const cpField = document.getElementById('updateCheckpointField');
+  const cpSelect = document.getElementById('updateCheckpoint');
+  const cpLabel = document.getElementById('updateCheckpointLabel');
+  const cpHint = document.getElementById('updateCheckpointHint');
+  const modalRow = document.getElementById('updateModalRow');
+
+  if (isMilestone) {
+    // Hide metric field, repurpose checkpoint dropdown to show phase names
+    metricField.style.display = 'none';
+    modalRow.style.gridTemplateColumns = '1fr';
+    cpLabel.textContent = 'Mark Phase Complete';
+    cpHint.textContent = 'Marks this phase done on the timeline';
+    const phases = init.phaseLabels || {};
+    cpSelect.innerHTML = `
+      <option value="">— Just a note —</option>
+      <option value="30">Day 30 · ${escapeHtml(phases['30'] || 'Phase 1')}</option>
+      <option value="60">Day 60 · ${escapeHtml(phases['60'] || 'Phase 2')}</option>
+      <option value="90">Day 90 · ${escapeHtml(phases['90'] || 'Final phase')}</option>
+    `;
+  } else {
+    // Restore standard metric initiative layout
+    metricField.style.display = '';
+    modalRow.style.gridTemplateColumns = '';
+    cpLabel.textContent = 'Log to Checkpoint';
+    cpHint.textContent = 'Required to update timeline';
+    cpSelect.innerHTML = `
+      <option value="">— Just a note —</option>
+      <option value="30">Day 30 Checkpoint</option>
+      <option value="60">Day 60 Checkpoint</option>
+      <option value="90">Day 90 Checkpoint (Goal)</option>
+    `;
+  }
+
   // Default checkpoint: passed-in value, or next un-logged checkpoint
   let defaultCp = '';
   if (preselectCheckpoint && [30, 60, 90].includes(preselectCheckpoint)) {
@@ -2357,9 +2496,9 @@ function openUpdateModal(initId, preselectCheckpoint) {
       if (!(init.checkpoints || {})[String(d)]) { defaultCp = String(d); break; }
     }
   }
-  document.getElementById('updateCheckpoint').value = defaultCp;
-  // Pre-fill metric if checkpoint already logged
-  if (defaultCp && init.checkpoints && init.checkpoints[defaultCp]) {
+  cpSelect.value = defaultCp;
+  // Pre-fill metric if checkpoint already logged (metric initiatives only)
+  if (!isMilestone && defaultCp && init.checkpoints && init.checkpoints[defaultCp]) {
     document.getElementById('updateMetric').value = init.checkpoints[defaultCp].value;
   }
   document.getElementById('updateModal').classList.add('active');
@@ -2377,13 +2516,14 @@ function saveUpdate() {
   const metric = document.getElementById('updateMetric').value.trim();
   const status = document.getElementById('updateStatus').value;
   const checkpointDay = document.getElementById('updateCheckpoint').value; // '', '30', '60', '90'
+  const isMilestone = init.type === 'milestone';
 
-  if (!text && !metric) {
-    showToast('Add update text or a metric value');
+  if (!text && !metric && !checkpointDay) {
+    showToast('Add update text, a metric value, or mark a phase');
     return;
   }
-  // If a checkpoint is selected, a metric value is required
-  if (checkpointDay && !metric) {
+  // For metric initiatives, a checkpoint selection requires a metric value
+  if (!isMilestone && checkpointDay && !metric) {
     showToast('Metric value required for checkpoint');
     return;
   }
@@ -2400,12 +2540,18 @@ function saveUpdate() {
   });
 
   // If this is a checkpoint update, write into checkpoints
-  if (checkpointDay && metric) {
-    const cleaned = metric.replace(/[^0-9.\-]/g, '');
-    const num = parseFloat(cleaned);
-    if (!isNaN(num)) {
-      if (!init.checkpoints) init.checkpoints = { '30': null, '60': null, '90': null };
-      init.checkpoints[checkpointDay] = { value: num, date: date, note: text };
+  if (checkpointDay) {
+    if (!init.checkpoints) init.checkpoints = { '30': null, '60': null, '90': null };
+    if (isMilestone) {
+      // Milestone: store the phase label as the "value" plus the date and note
+      const phaseLabel = (init.phaseLabels || {})[checkpointDay] || ('Day ' + checkpointDay);
+      init.checkpoints[checkpointDay] = { value: phaseLabel, date: date, note: text };
+    } else if (metric) {
+      const cleaned = metric.replace(/[^0-9.\-]/g, '');
+      const num = parseFloat(cleaned);
+      if (!isNaN(num)) {
+        init.checkpoints[checkpointDay] = { value: num, date: date, note: text };
+      }
     }
   }
 
